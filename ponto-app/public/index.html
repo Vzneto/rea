@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Scala Ponto — Gestão</title>
+<style>
+  :root{--bg:#0b1220;--panel:#131c2e;--panel2:#0f172a;--line:#24324a;--text:#e6edf6;--muted:#90a0b7;--accent:#4f8cff;--ok:#34d399;--warn:#fbbf24;--bad:#f87171}
+  @media (prefers-color-scheme:light){:root{--bg:#f4f6fb;--panel:#fff;--panel2:#eef2f9;--line:#dce3ee;--text:#17202e;--muted:#5a6b82;--accent:#2563eb}}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+  a{color:var(--accent)}
+  /* login */
+  #login{min-height:100vh;display:grid;place-items:center}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px;width:340px}
+  .card h1{font-size:18px;margin:0 0 4px}.card p{color:var(--muted);margin:0 0 18px;font-size:13px}
+  label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+  input,select{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:9px 11px}
+  button{background:var(--accent);border:0;color:#fff;border-radius:8px;padding:9px 14px;cursor:pointer;font-weight:600}
+  button.ghost{background:var(--panel2);border:1px solid var(--line);color:var(--text);font-weight:500}
+  .err{color:var(--bad);font-size:12px;margin-top:10px;min-height:16px}
+  /* app */
+  header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:center;position:sticky;top:0;background:var(--bg);z-index:5}
+  header b{font-size:15px}.sub{color:var(--muted);font-size:12px}
+  .wrap{display:flex;min-height:calc(100vh - 50px)}
+  nav{width:220px;border-right:1px solid var(--line);padding:10px;position:sticky;top:50px;max-height:calc(100vh - 50px);overflow:auto}
+  nav .grp{color:var(--muted);font-size:11px;margin:10px 6px 3px;text-transform:uppercase;letter-spacing:.04em}
+  nav a{display:flex;justify-content:space-between;padding:7px 10px;border-radius:8px;color:var(--text);cursor:pointer;text-decoration:none;font-size:13px}
+  nav a:hover{background:var(--panel2)}nav a.active{background:var(--accent);color:#fff}
+  nav a .n{color:var(--muted)}nav a.active .n{color:#dbe7ff}
+  main{flex:1;padding:18px 22px;overflow:auto;max-height:calc(100vh - 50px)}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:18px}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .kpi .v{font-size:23px;font-weight:700}.kpi .l{color:var(--muted);font-size:12px}
+  .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .toolbar input,.toolbar select{width:auto}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th,td{text-align:left;padding:8px 11px;border-bottom:1px solid var(--line);font-size:13px;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}
+  th{background:var(--panel2);color:var(--muted);font-weight:600;position:sticky;top:0}
+  tr:hover td{background:var(--panel2)}
+  .pill{font-size:11px;padding:2px 8px;border-radius:999px;display:inline-block}
+  .pill.ok{background:rgba(52,211,153,.15);color:var(--ok)}.pill.mut{background:var(--panel2);color:var(--muted)}
+  .pill.warn{background:rgba(251,191,36,.15);color:var(--warn)}.pill.bad{background:rgba(248,113,113,.15);color:var(--bad)}
+  .pager{display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--muted)}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div id="login">
+  <form class="card" id="loginForm">
+    <h1>Scala Ponto</h1><p>Painel de gestão</p>
+    <label>E-mail</label><input id="email" type="email" autocomplete="username" value="admin@scala.com">
+    <label>Senha</label><input id="password" type="password" autocomplete="current-password">
+    <div style="margin-top:16px"><button type="submit">Entrar</button></div>
+    <div class="err" id="loginErr"></div>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <b>Scala Ponto</b><span class="sub" id="who"></span>
+    <span style="flex:1"></span>
+    <button class="ghost" id="logout">Sair</button>
+  </header>
+  <div class="wrap"><nav id="nav"></nav><main id="main"></main></div>
+</div>
+
+<script>
+const $=(s,e=document)=>e.querySelector(s);
+const fmt=n=>(n??0).toLocaleString('pt-BR');
+const api=(p,o={})=>fetch('/api/v1'+p,{...o,headers:{'Content-Type':'application/json','Authorization':'Bearer '+token,...(o.headers||{})}}).then(async r=>{if(r.status===401){logout();throw new Error('sessão');}return r.json();});
+let token=localStorage.getItem('sp_token')||'';
+
+function logout(){token='';localStorage.removeItem('sp_token');$('#app').classList.add('hidden');$('#login').classList.remove('hidden');}
+$('#logout').onclick=logout;
+
+$('#loginForm').onsubmit=async e=>{
+  e.preventDefault();$('#loginErr').textContent='';
+  try{
+    const r=await fetch('/api/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({login:$('#email').value,password:$('#password').value})});
+    const j=await r.json();
+    if(!r.ok) throw new Error(j.error||'falha no login');
+    token=j.token;localStorage.setItem('sp_token',token);start();
+  }catch(err){$('#loginErr').textContent=err.message;}
+};
+
+const RES={
+  employees:{label:'Colaboradores',cols:['name','badge','department','role','workday','active'],grp:'Cadastros'},
+  departments:{label:'Departamentos',cols:['name','employee_quantity','active'],grp:'Cadastros'},
+  roles:{label:'Funções',cols:['name','employee_quantity','active'],grp:'Cadastros'},
+  workdays:{label:'Jornadas',cols:['name','workday_type','employee_quantity','active'],grp:'Cadastros'},
+  'permission-groups':{label:'Grupos de permissão',cols:['name','administrators_count','active'],grp:'Cadastros'},
+  users:{label:'Usuários',cols:['name','email','permission_group','is_super_admin','active'],grp:'Cadastros'},
+  cycle:{label:'Ciclos',cols:['start_date','end_date','status'],grp:'Gestão'},
+  'clocking-justifications':{label:'Justificativas',cols:['reference_date','employee','description','status'],grp:'Gestão'},
+  'absence-leaves':{label:'Afastamentos',cols:['start_date','end_date','employee','status'],grp:'Gestão'},
+  'excused-absences':{label:'Abonos',cols:['date','employee','start_time','end_time','status'],grp:'Gestão'},
+  vacations:{label:'Férias',cols:['start_date','end_date','employee','active'],grp:'Gestão'},
+  holidays:{label:'Feriados',cols:['date','description','for_all_employees','active'],grp:'Gestão'},
+  'comp-time-policies':{label:'Banco de horas',cols:['name','end_date','active'],grp:'Gestão'},
+  clockings:{label:'Marcações',cols:['register_date','employee','source','has_gps','active'],grp:'Marcações',filters:true},
+};
+
+let cur,page=0,perPage=50,q='',filt={};
+function cell(c,row){
+  let v=row[c];
+  if(v&&typeof v==='object') v=v.name??JSON.stringify(v);
+  if(c.endsWith('_date')||c==='register_date'){ if(v) v=new Date(v).toLocaleString('pt-BR',{dateStyle:'short',...(c==='register_date'?{timeStyle:'short'}:{})}); }
+  if(typeof v==='boolean') return v?'<span class="pill ok">sim</span>':'<span class="pill mut">não</span>';
+  const s=String(v??'').toLowerCase();
+  if(['approved'].includes(s))return '<span class="pill ok">aprovado</span>';
+  if(['rejected','refused'].includes(s))return '<span class="pill bad">recusado</span>';
+  if(['pending'].includes(s))return '<span class="pill warn">pendente</span>';
+  if(['open'].includes(s))return '<span class="pill ok">aberto</span>';
+  if(['closed'].includes(s))return '<span class="pill mut">fechado</span>';
+  return v==null?'':String(v);
+}
+async function openRes(name){
+  cur=name;page=0;q='';filt={};
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.dataset.n===name));
+  await renderTable();
+}
+async function renderTable(){
+  const def=RES[cur];
+  const qs=new URLSearchParams({page,perPage});
+  if(q)qs.set('q',q);
+  for(const[k,v]of Object.entries(filt))if(v)qs.set(k,v);
+  const data=await api('/'+cur+'?'+qs);
+  const rows=data.items||[];
+  let h=`<div class="toolbar"><strong>${def.label}</strong><span class="pill mut">${fmt(data.totalItems)}</span>`;
+  if(!def.filters) h+=`<input id="q" placeholder="filtrar…" value="${q.replace(/"/g,'&quot;')}">`;
+  if(def.filters){
+    h+=`<input id="fStart" type="date" value="${filt.startDate||''}"> até <input id="fEnd" type="date" value="${filt.endDate||''}">
+        <select id="fEmp"><option value="">todos colaboradores</option></select>
+        <button class="ghost" id="apply">aplicar</button>`;
+  }
+  h+='</div><div style="overflow:auto"><table><thead><tr>'+def.cols.map(c=>`<th>${c}</th>`).join('')+'</tr></thead><tbody>';
+  for(const row of rows) h+='<tr>'+def.cols.map(c=>`<td title="${String(row[c]&&(row[c].name||row[c])||'').replace(/"/g,'&quot;')}">${cell(c,row)}</td>`).join('')+'</tr>';
+  h+='</tbody></table></div>';
+  const pages=data.totalPages||1;
+  h+=`<div class="pager"><button class="ghost" id="prev">←</button><span>pág ${data.pageIndex+1}/${pages}</span><button class="ghost" id="next">→</button></div>`;
+  $('#main').innerHTML=h;
+  if($('#q'))$('#q').oninput=e=>{q=e.target.value;page=0;clearTimeout(window._t);window._t=setTimeout(()=>renderTable().then(()=>$('#q')&&$('#q').focus()),250);};
+  if($('#prev'))$('#prev').onclick=()=>{if(page>0){page--;renderTable();}};
+  if($('#next'))$('#next').onclick=()=>{if(page+1<pages){page++;renderTable();}};
+  if(def.filters){
+    const sel=$('#fEmp');
+    const emps=await api('/employees?perPage=500');
+    for(const e of emps.items){const o=document.createElement('option');o.value=e.id;o.textContent=e.name;if(filt.employeeId===e.id)o.selected=true;sel.appendChild(o);}
+    $('#apply').onclick=()=>{filt={startDate:$('#fStart').value,endDate:$('#fEnd').value,employeeId:$('#fEmp').value};page=0;renderTable();};
+  }
+}
+async function home(){
+  document.querySelectorAll('nav a').forEach(a=>a.classList.remove('active'));
+  const [emp,clk,cyc]=await Promise.all([api('/employees?perPage=1'),api('/clockings?perPage=1'),api('/cycle?perPage=100')]);
+  const openC=(cyc.items||[]).filter(c=>c.status==='Open').length;
+  $('#main').innerHTML=`<div class="kpis">
+    <div class="kpi"><div class="v">${fmt(emp.totalItems)}</div><div class="l">Colaboradores</div></div>
+    <div class="kpi"><div class="v">${fmt(clk.totalItems)}</div><div class="l">Marcações</div></div>
+    <div class="kpi"><div class="v">${fmt(cyc.totalItems)}</div><div class="l">Ciclos (${openC} abertos)</div></div>
+  </div><p class="sub">Selecione um recurso no menu. Integração: use uma API key no header <code>X-Api-Key</code> em <code>/api/v1</code>.</p>`;
+}
+async function start(){
+  $('#login').classList.add('hidden');$('#app').classList.remove('hidden');
+  const me=await api('/auth/me');
+  $('#who').textContent=(me.name||'')+(me.company?' · '+(me.company.trade_name||me.company.name):'');
+  const groups={};for(const[n,d]of Object.entries(RES))(groups[d.grp]=groups[d.grp]||[]).push([n,d.label]);
+  let h=`<div class="grp">Painel</div><a data-n="__home">Visão geral</a>`;
+  for(const[g,items]of Object.entries(groups)){h+=`<div class="grp">${g}</div>`;for(const[n,l]of items)h+=`<a data-n="${n}">${l}</a>`;}
+  $('#nav').innerHTML=h;
+  document.querySelectorAll('nav a').forEach(a=>a.onclick=()=>a.dataset.n==='__home'?home():openRes(a.dataset.n));
+  home();
+}
+if(token) start().catch(logout);
+</script>
+</body>
+</html>
